@@ -1,11 +1,3 @@
-# Note: there are many handy hints in comments in this example -- remove them when you've finalized your recipe
-# If your package is python based, we recommend using Grayskull to generate it instead:
-# https://github.com/conda-incubator/grayskull
-
-# Jinja variables help maintain the recipe as you'll update the version only here.
-# Using the name variable with the URL in line 16 is convenient
-# when copying and pasting from another recipe, but not really needed.
-
 {% set name = "Osdag" %}
 {% set app_version = (environ.get('OSDAG_VERSION')) %}
 
@@ -14,31 +6,13 @@ package:
   version: {{ app_version }}
 
 source:
-  # url: https://github.com/osdag-admin/{{ name }}/archive/refs/heads/{{ branch }}.zip
-  # git_url: https://github.com/osdag-admin/Osdag.git
-  # git_rev: {{ branch }}
-  # sha256: ???
-  # sha256 is the preferred checksum -- you can get it for a file with:
-  #  `openssl sha256 <file name>`.
-  # You may need the openssl package, available on conda-forge:
-  #  `conda install openssl -c conda-forge``
-
-  # git_url: https://github.com/zehen-249/osdag.git
+  # git_url: https://github.com/osdag-admin/osdag.git
   # git_rev: {{ tag }}
   # git_depth: 1  # Only clone the latest commit, which is usually enough for building a package. This can speed up the cloning process and reduce disk space usage.
   path: .. # Use this if the source code is already on your local machine, and you don't want to upload it to GitHub or other hosting service. The path is relative to the location of the meta.yaml file.
 
 build:
   number: 0
-  # Uncomment the following line if the package is pure Python and the recipe is exactly the same for all platforms.
-  # It is okay if the dependencies are not built for all platforms/versions, although selectors are still not allowed.
-  # See https://conda-forge.org/docs/maintainer/knowledge_base.html#noarch-python for more details.
-  # noarch: python
-  # If the installation is complex, or different between Unix and Windows, use separate bld.bat and build.sh files instead of this key.
-  # By default, the package will be built for the Python versions supported by conda-forge and for all major OSs.
-  # Add the line "skip: True  # [py<35]" (for example) to limit to Python 3.5 and newer, or "skip: True  # [not win]" to limit to Windows.
-  # More info about selectors can be found in the conda-build docs:
-  # https://docs.conda.io/projects/conda-build/en/latest/resources/define-metadata.html#preprocessing-selectors
   
   script_env:
     - SETUPTOOLS_SCM_PRETEND_VERSION={{ app_version }}
@@ -47,9 +21,6 @@ build:
     - osdag = osdag_gui.__main__:main
 
 requirements:
-  build:
-    # If your project compiles code (such as a C extension) then add the required compilers as separate entries here.
-    # Compilers are named 'c', 'cxx' and 'fortran'.
   
   host:
     - python {{ python }}
@@ -77,7 +48,8 @@ requirements:
     - lark
     - geompy::navcube
 
-    # Linux only
+    # Linux only: Qt/OpenGL GUI runtime (OpenGL, X11 windowing, cursors, fonts);
+    # macOS/Windows get these from the OS
     - libgl                  # [linux]
     - libglu                 # [linux]
     - xorg-libxcb            # [linux]

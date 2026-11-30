@@ -8,6 +8,21 @@ Startup sequence:
 3. GUI launch
 """
 
+
+# Isolated environment setup to prevent user site packages from interfering with Osdag's dependencies.
+
+# Must run before any osdag import
+import site
+import sys
+import os
+
+# Affects spawned child processes (Osdag uses multiprocessing 'spawn')
+os.environ["PYTHONNOUSERSITE"] = "1"
+
+# Remove the user site from sys.path for this process
+_user_site = os.path.normcase(site.getusersitepackages())
+sys.path[:] = [p for p in sys.path if not os.path.normcase(p).startswith(_user_site)]
+
 # =============================================================================
 # CRITICAL: Import and run safety protocols BEFORE any PySide6/Qt imports
 # =============================================================================

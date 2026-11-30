@@ -39,6 +39,7 @@ channels:
   - conda-forge
 
 specs:
+  - conda
   - python 3.12
   - osdag =={{app_version}}
 

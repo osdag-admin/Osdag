@@ -48,8 +48,13 @@ $Shortcut.Save()
 
 
 # ---- Write Registry Entry for Uninstall ----
-$SizeBytes = (Get-ChildItem $InstallDir -Recurse -Force | Measure-Object -Property Length -Sum).Sum
-$SizeKB = [math]::Round($SizeBytes / 1KB)
+# Calculate the size of the installation directory excluding the "pkgs" subdirectory
+$PkgsDir = Join-Path $InstallDir "pkgs"
+$SizeBytes = (Get-ChildItem -LiteralPath $InstallDir -Recurse -Force -File -ErrorAction SilentlyContinue |
+            Where-Object { -not $_.FullName.StartsWith($PkgsDir, [StringComparison]::OrdinalIgnoreCase) } |
+            Measure-Object -Property Length -Sum).Sum
+
+$SizeKB = [int][math]::Ceiling($SizeBytes / 1KB)
 
 if ($isAdmin) {
 

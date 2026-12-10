@@ -30,7 +30,9 @@ IS_WIN = sys.platform.startswith("win")
 # Every path arrives as an argument, so this text stays plain ASCII and paths
 # with spaces or non-English characters need no escaping inside the script.
 #   %1 Osdag PID   %2 conda.exe   %3 env prefix   %4 activate.bat ("" if none)
-#   %5 pythonw.exe   %6 module to restart ("" = don't restart)   %7... conda args
+#   %5 pythonw.exe   %6 module to restart ("" = don't restart)
+#   %7 python.exe (console, runs the registry step)   %8 registry script
+#   %9 install folder (the InstallLocation the installer wrote)   %10... conda args
 _WIN_UPDATE_HELPER = r"""@echo off
 setlocal EnableExtensions DisableDelayedExpansion
 title Updating Osdag
@@ -40,6 +42,12 @@ set "PREFIX=%~3"
 set "ACTIVATE=%~4"
 set "PYTHONW=%~5"
 set "MODULE=%~6"
+set "PYTHON=%~7"
+set "REGSYNC=%~8"
+set "INSTALLDIR=%~9"
+shift
+shift
+shift
 shift
 shift
 shift
@@ -80,14 +88,24 @@ echo.
 "%CONDA%" update -y -p "%PREFIX%"%EXTRA% osdag
 set "RC=%errorlevel%"
 echo.
-if "%RC%"=="0" (
-    echo Update completed successfully. Restarting Osdag...
-    timeout /t 3 /nobreak >nul
-) else (
-    echo Update FAILED with exit code %RC%. See the messages above.
-    echo Osdag will now start again with the version that is installed.
-    pause
-)
+if not "%RC%"=="0" goto failed
+rem Refresh Osdag's entry in Windows Installed apps - version and size. Only for
+rem the installer's own installation: REGSYNC is empty for a conda-installed Osdag,
+rem so the registry is not even read. A failure here is only reported.
+if not defined REGSYNC goto regdone
+echo Updating the Osdag entry in Windows Installed apps...
+"%PYTHON%" -I "%REGSYNC%" "%PREFIX%" "%INSTALLDIR%"
+if errorlevel 1 echo Warning: the Installed apps entry could not be updated. Osdag itself was updated.
+:regdone
+echo.
+echo Update completed successfully. Restarting Osdag...
+timeout /t 3 /nobreak >nul
+goto restart
+:failed
+echo Update FAILED with exit code %RC%. See the messages above.
+echo Osdag will now start again with the version that is installed.
+pause
+:restart
 if not defined MODULE goto norestart
 rem Same as "pythonw -m MODULE", but pythonw has no stdout/stderr: give it dummy
 rem ones first, so code that writes to sys.stdout directly cannot crash the restart.
@@ -97,8 +115,288 @@ goto cleanup
 echo Please start Osdag again.
 pause
 :cleanup
+if defined REGSYNC del "%REGSYNC%" 2>nul
 (goto) 2>nul & del "%~f0"
 """
+
+# Registry step of the Windows updater, written next to the .bat and run by the
+# environment's python.exe after a successful update. It is a standalone stdlib
+# script (not part of the osdag package), so it works whatever the new version contains.
+_WIN_REGISTRY_SYNC = r'''r"""Refresh Osdag's entry in Windows "Installed apps" after an update.
+
+Usage:  python -I <this file> <env prefix> <install folder>
+
+The Osdag installer writes the entry to one of:
+  HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\osdag  (installed for one user)
+  HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\osdag  (installed for all users, 64-bit view)
+Only an entry that points to THIS installation folder is changed, so another
+Osdag installed in another folder keeps its own version number.
+Writing to HKLM needs administrator rights. Without them, this script asks
+Windows to run its own cmd.exe as administrator to do "reg add" for the values.
+The UAC prompt then shows "Windows Command Processor, Verified publisher:
+Microsoft Windows" instead of an unsigned python.exe from an unknown publisher,
+and nothing from the user-writable TEMP folder runs as administrator.
+"""
+import glob, json, os, re, sys, winreg
+
+UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+APP_KEY_NAME = "osdag"  # key name the installer uses
+# Where the installer may have written the entry, most likely first. The 32-bit
+# view (WOW6432Node) is only a fallback for entries written by 32-bit tools.
+VIEWS = [
+    ("HKCU", winreg.HKEY_CURRENT_USER, 0),
+    ("HKLM", winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY),
+    ("HKLM (32-bit view)", winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY),
+]
+ERROR_CANCELLED = 1223  # the user answered No to the UAC prompt
+# Text that goes onto the elevated cmd.exe command line must not contain
+# characters cmd.exe would interpret: " ends the quoting, % expands variables.
+SAFE_VERSION = re.compile(r"^[A-Za-z0-9._+!-]{1,64}$")  # conda version characters
+
+
+def norm(path):
+    path = str(path or "").strip().strip('"')
+    if not path:
+        return ""
+    try:
+        path = os.path.realpath(path)
+    except (OSError, ValueError):
+        pass
+    return os.path.normcase(os.path.normpath(path)).rstrip("\\/")
+
+
+def version_key(text):
+    try:
+        from packaging.version import Version
+        return (1, Version(text), text)
+    except Exception:
+        return (0, text, text)
+
+
+def installed_version(prefix):
+    """Version of the osdag package now installed, read from conda's own records
+    (conda-meta), so it is right even if conda installed something other than
+    the newest version the check found."""
+    found = []
+    pattern = os.path.join(glob.escape(prefix), "conda-meta", "osdag-*.json")
+    for path in glob.glob(pattern):
+        try:
+            with open(path, encoding="utf-8") as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if meta.get("name") == "osdag" and meta.get("version"):
+            found.append(str(meta["version"]))
+    return max(found, key=version_key) if found else None
+
+
+def folder_size_kb(root):
+    """Same measure as the installer: every file under the install folder."""
+    total = 0
+    for dirpath, _dirs, files in os.walk(root):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(dirpath, name)).st_size
+            except OSError:
+                pass
+    return min(round(total / 1024), 0xFFFFFFFF)  # EstimatedSize is a DWORD
+
+
+def read_value(key, name):
+    try:
+        value, _type = winreg.QueryValueEx(key, name)
+    except OSError:
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+def entry_folder(key):
+    """Install folder an entry points to: InstallLocation, else the folder of
+    UninstallString or DisplayIcon (the installer writes all three)."""
+    location = read_value(key, "InstallLocation")
+    if location.strip():
+        return norm(location)
+    for name in ("UninstallString", "DisplayIcon"):
+        value = read_value(key, name).strip()
+        if value.startswith('"'):
+            value = value[1:].split('"', 1)[0]
+        else:
+            value = value.split(",", 1)[0]  # DisplayIcon can be "file.ico,0"
+        if value:
+            return norm(os.path.dirname(value))
+    return ""
+
+
+def find_entries(targets, only_hklm=False):
+    """(label, hive, view, subkey) of every Uninstall entry for this installation.
+    The key named "osdag" is preferred; another key whose DisplayName starts with
+    "osdag" and that points to this folder is accepted as a fallback."""
+    entries = []
+    for label, hive, view in VIEWS:
+        if only_hklm and hive != winreg.HKEY_LOCAL_MACHINE:
+            continue
+        try:
+            root = winreg.OpenKey(hive, UNINSTALL, 0, winreg.KEY_READ | view)
+        except OSError:
+            continue
+        with root:
+            names, i = [], 0
+            while True:
+                try:
+                    names.append(winreg.EnumKey(root, i))
+                except OSError:
+                    break
+                i += 1
+            names.sort(key=lambda n: n.lower() != APP_KEY_NAME)
+            for name in names:
+                try:
+                    with winreg.OpenKey(root, name, 0, winreg.KEY_READ | view) as key:
+                        display = read_value(key, "DisplayName").strip().lower()
+                        if name.lower() != APP_KEY_NAME and not display.startswith("osdag"):
+                            continue
+                        if entry_folder(key) in targets:
+                            entries.append((label, hive, view, UNINSTALL + "\\" + name))
+                except OSError:
+                    continue
+    return entries
+
+
+def write_entry(hive, view, subkey, version, size_kb):
+    with winreg.OpenKey(hive, subkey, 0, winreg.KEY_SET_VALUE | view) as key:
+        if version:
+            winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, version)
+        winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, size_kb)
+
+
+def run_elevated(program, parameters):
+    """Run program as administrator (UAC prompt) and wait for it.
+    Returns (exit code, 0), or (None, Windows error) if it didn't start."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD), ("fMask", ctypes.c_ulong),
+            ("hwnd", wintypes.HWND), ("lpVerb", wintypes.LPCWSTR),
+            ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR),
+            ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int),
+            ("hInstApp", wintypes.HINSTANCE), ("lpIDList", ctypes.c_void_p),
+            ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
+            ("dwHotKey", wintypes.DWORD), ("hIconOrMonitor", wintypes.HANDLE),
+            ("hProcess", wintypes.HANDLE),
+        ]
+
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFOW)]
+    shell32.ShellExecuteExW.restype = wintypes.BOOL
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    info = SHELLEXECUTEINFOW()
+    info.cbSize = ctypes.sizeof(info)
+    info.fMask = 0x00000040  # SEE_MASK_NOCLOSEPROCESS: keep a handle to wait on
+    info.lpVerb = "runas"
+    info.lpFile = program
+    info.lpParameters = parameters
+    info.nShow = 0  # SW_HIDE: it only writes a few registry values
+    if not shell32.ShellExecuteExW(ctypes.byref(info)):
+        return None, ctypes.get_last_error()
+    if not info.hProcess:
+        return 0, 0
+    try:
+        kernel32.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)
+        code = wintypes.DWORD()
+        kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+        return code.value, 0
+    finally:
+        kernel32.CloseHandle(info.hProcess)
+
+
+def elevated_reg_add(entries, version, size_kb):
+    """One UAC prompt for Microsoft's cmd.exe, which runs "reg add" for every
+    all-users entry. Returns (exit code, 0) or (None, Windows error)."""
+    commands = []
+    for view, subkey in entries:
+        reg_view = "/reg:32" if view == winreg.KEY_WOW64_32KEY else "/reg:64"
+        key = '"HKLM\\' + subkey + '"'
+        if version:
+            commands.append("reg add %s /v DisplayVersion /t REG_SZ /d \"%s\" /f %s >nul"
+                            % (key, version, reg_view))
+        commands.append("reg add %s /v EstimatedSize /t REG_DWORD /d %d /f %s >nul"
+                        % (key, size_kb, reg_view))
+    system32 = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32")
+    # /d: no AutoRun commands; /v:off: "!" is literal; /s /c "...": cmd removes
+    # exactly the outer quotes. "&&" stops at the first failing command.
+    return run_elevated(os.path.join(system32, "cmd.exe"),
+                        '/d /v:off /s /c "' + " && ".join(commands) + '"')
+
+
+def main(argv):
+    if len(argv) < 2:
+        print("usage: python -I registry_sync.py <env prefix> <install folder>")
+        return 2
+    prefix, install_dir = argv[0], argv[1]
+    # Second guard (the dialog checks first): the updated environment must BE the
+    # installer's folder. A conda env elsewhere, or one in <install folder>\envs,
+    # must never change the installer's entry.
+    if not norm(install_dir) or norm(prefix) != norm(install_dir):
+        print("This Osdag is not the installer's installation; Installed apps is not changed.")
+        return 0
+    targets = {norm(install_dir)}
+
+    entries = find_entries(targets)
+    if not entries:
+        print("No Installed apps entry points to this installation; nothing to change.")
+        return 0
+    version = installed_version(prefix)
+    if version and not SAFE_VERSION.match(version):
+        print("Unexpected version text from conda: %r; only the size is updated." % version)
+        version = None
+    if version:
+        print("Installed version: " + version)
+    else:
+        print("Could not read the installed version from conda; only the size is updated.")
+    print("Measuring the installation folder...")
+    size_kb = folder_size_kb(install_dir)
+
+    failed = False
+    need_admin = []  # (view, subkey) of all-users entries this account can't write
+    for label, hive, view, subkey in entries:
+        try:
+            write_entry(hive, view, subkey, version, size_kb)
+            print("Updated " + label + "\\" + subkey)
+        except PermissionError:
+            if hive == winreg.HKEY_LOCAL_MACHINE and not any(c in subkey for c in '"%'):
+                need_admin.append((view, subkey))
+            else:
+                print("Access denied: " + label + "\\" + subkey)
+                failed = True
+        except OSError as e:
+            print("Could not update " + label + "\\" + subkey + ": " + str(e))
+            failed = True
+
+    if need_admin:
+        print("Osdag is installed for all users: Windows will ask for administrator permission.")
+        code, err = elevated_reg_add(need_admin, version, size_kb)
+        if code == 0:
+            print("Updated the all-users entry.")
+        elif code is None and err == ERROR_CANCELLED:
+            print("Administrator permission was not given, so Installed apps still shows the old version.")
+            failed = True
+        else:
+            print("Could not update the all-users entry (code %s)." % (code if code is not None else err))
+            failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+'''
 
 
 class UpdateDialog(QDialog):
@@ -592,12 +890,18 @@ class UpdateDialog(QDialog):
         box.setIcon(QMessageBox.Question)
         box.setWindowTitle("Update Osdag")
         box.setText(f"<b>{html.escape(heading)}</b>")
+        admin_note = (
+            "If Osdag was installed for all users, Windows asks for administrator "
+            "permission to update the version shown in Installed apps.<br>"
+            if IS_WIN and self._is_installer_install() else ""
+        )
         box.setInformativeText(
             "Osdag cannot update itself while it is open, so it has to close first.<br><br>"
             "1. Osdag closes. <b>Save any open designs before you continue</b>; "
             "unsaved changes may be lost.<br>"
             "2. A command window opens and downloads and installs the update. "
             "This can take several minutes. Do not close that window.<br>"
+            f"{admin_note}"
             "3. When the update is finished, Osdag starts again on its own.<br><br>"
             "If the update fails, the window shows the error and Osdag starts again "
             "with your current version."
@@ -609,13 +913,39 @@ class UpdateDialog(QDialog):
         box.exec()
         return box.clickedButton() is update_btn
 
+    @staticmethod
+    def _is_installer_install():
+        """True only if Osdag runs from the folder the Osdag installer created.
+        The installer installs into the base of its own conda (sys.prefix is the
+        install folder itself) and puts Uninstall-osdag.exe there, so:
+          - Osdag in a conda env (...\\envs\\<name>) -> False, even an env made
+            inside the installer's folder
+          - Osdag in a separate Miniconda/Anaconda base -> False (no uninstaller)"""
+        prefix = Path(sys.prefix)
+        if prefix.parent.name.lower() == "envs":
+            return False
+        try:
+            return (prefix / "Uninstall-osdag.exe").is_file()
+        except OSError:
+            return False
+
     def _prepare_windows_helper(self):
         helper = Path(tempfile.gettempdir()) / f"osdag_update_{os.getpid()}.bat"
         # cmd.exe needs CRLF line endings; the script itself is pure ASCII
         helper.write_bytes(_WIN_UPDATE_HELPER.replace("\n", "\r\n").encode("ascii"))
 
+        # Registry step only for the installer's own installation. For a conda-installed
+        # Osdag no script is written and the helper gets "", so it skips the step and
+        # never reads the registry (the installer's entry belongs to the other copy).
+        regsync = ""
+        if self._is_installer_install():
+            regsync_path = helper.with_suffix(".py")  # the helper deletes it at the end
+            regsync_path.write_text(_WIN_REGISTRY_SYNC, encoding="utf-8")
+            regsync = str(regsync_path)
+
         exe = Path(sys.executable)
         pythonw = exe.with_name("pythonw.exe")  # no console window for the restarted Osdag
+        python = exe.with_name("python.exe")    # console: registry step messages stay visible
         activate = self.base_conda_path / "Scripts" / "activate.bat"
         args = [
             str(helper),
@@ -625,6 +955,10 @@ class UpdateDialog(QDialog):
             str(activate) if activate.exists() else "",
             str(pythonw if pythonw.exists() else exe),
             self._osdag_module() or "",
+            str(python if python.exists() else exe) if regsync else "",
+            regsync,
+            # The installer's InstallDir: InstallLocation in the Uninstall entry
+            str(self.base_conda_path) if regsync else "",
             *self._conda_channel_args(),  # validated channel names only, no quotes/spaces
         ]
         # /s + outer quotes: cmd removes exactly the outer pair, so every inner quoted

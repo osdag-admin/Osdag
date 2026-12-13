@@ -1,75 +1,75 @@
-from PySide6.QtCore import QObject, QTimer, Signal, QEventLoop, QUrl
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
+"""Internet connectivity check.
+"""
+import threading
+import urllib.request
+
+CHECK_URL = "http://www.google.com"
 
 
-class InternetConnectivity(QObject):
-    online_status_changed = Signal(bool)  
+def is_online(timeout_ms=5000, url=CHECK_URL) -> bool:
+    """
+    Blocking one-time check. Returns True if internet is available.
 
-    def __init__(self, check_interval_ms=5000, parent=None):
-        super().__init__(parent)
-        self._manager = QNetworkAccessManager(self)
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._check_once)
-        self._is_online = None 
+    returns
+    ---
+
+    bool:
+        `True` if `url` answers without an error within the timeout, `False` otherwise.
+    """
+    try:
+        with urllib.request.urlopen(url, timeout=timeout_ms / 1000):
+            return True
+    except Exception:  # any failure (no network, DNS, timeout, HTTP error) means offline
+        return False
+
+
+class InternetConnectivity:
+    """
+    Tracks the connectivity status.
+
+    `on_status_changed(bool)` is called whenever the status changes
+    (offline → online or online → offline). During monitoring it is called
+    from the monitoring thread, not the caller's thread.
+    """
+
+    def __init__(self, check_interval_ms=5000, on_status_changed=None, url=CHECK_URL):
         self._check_interval = check_interval_ms
+        self._on_status_changed = on_status_changed
+        self._url = url
+        self._is_online = None
+        self._stop = None  # threading.Event of the running monitor, if any
+
+    def is_online(self, timeout_ms=5000) -> bool:
+        """Blocking one-time check. Does not touch the tracked status."""
+        return is_online(timeout_ms, self._url)
+
+    def check_once(self, timeout_ms=5000) -> bool:
+        """Check now, update the tracked status and notify if it changed."""
+        success = is_online(timeout_ms, self._url)
+        if success != self._is_online:
+            self._is_online = success
+            if self._on_status_changed:
+                self._on_status_changed(success)
+        return success
 
     def start_monitoring(self):
         """
-        Start periodic monitoring. Always know the current connectivity without manually checking.
-        Feasible for Osdag Web Application.
+        Start periodic monitoring in a background thread.
 
-        Check every `self._check_interval` milliseconds.
-
+        Checks immediately, then every `check_interval_ms` milliseconds.
         """
-        self._timer.start(self._check_interval)
-        self._check_once() 
+        if self._stop is not None and not self._stop.is_set():
+            return  # already monitoring
+        stop = self._stop = threading.Event()
+        threading.Thread(target=self._monitor, args=(stop,), daemon=True).start()
 
     def stop_monitoring(self):
         """Stop periodic monitoring."""
-        self._timer.stop()
+        if self._stop is not None:
+            self._stop.set()
 
-    def is_online(self, timeout_ms=5000) -> bool:
-        """
-        Synchronous one-time check. Returns True if internet is available.
-
-        Notify when the online status changes (from offline → online or online → offline).
-        Connect this to any slot/function to react to connectivity changes.
-
-        returns
-        ---
-
-        bool:
-            `True` if internet is available, `False` otherwise.
-        """
-        loop = QEventLoop()
-        reply = self._manager.get(QNetworkRequest(QUrl("http://www.google.com")))
-        reply.finished.connect(loop.quit)
-
-        # Quit the loop after timeout
-        timer = QTimer()
-        timer.setSingleShot(True)
-        timer.timeout.connect(loop.quit)
-        timer.start(timeout_ms)
-
-        loop.exec() 
-
-        success = reply.error() == QNetworkReply.NoError if reply.isFinished() else False
-
-        reply.deleteLater()
-        timer.deleteLater()
-        return success
-
-
-    def _check_once(self):
-        """Internal async check (used by timer - Internal usage)."""
-        reply = self._manager.get(QNetworkRequest(QUrl("http://www.google.com")))
-        reply.finished.connect(lambda: self._handle_reply(reply))
-
-    def _handle_reply(self, reply):
-        """Handle the network reply and emit signal if status changed (Internal usage)."""
-        success = reply.error() == QNetworkReply.NoError
-        if success != self._is_online:
-            self._is_online = success
-            self.online_status_changed.emit(success)
-        reply.deleteLater()
+    def _monitor(self, stop):
+        while not stop.is_set():
+            self.check_once()
+            stop.wait(self._check_interval / 1000)
 

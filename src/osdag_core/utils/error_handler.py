@@ -6,7 +6,8 @@ import threading
 import traceback
 import signal
 import collections
-import threading
+
+from .user_paths import APP_LOGS_DIR, CRASH_DIR
 
 
 class CrashLogger:
@@ -126,8 +127,7 @@ class CrashLogger:
         :param on_crash: Optional callback function to call after a crash is dumped.
 
         """
-        app_dir = os.path.dirname(os.path.abspath(__file__))
-        self.dir = os.path.join(app_dir, "data", "app_crashes")
+        self.dir = str(CRASH_DIR)
         self.buffer = collections.deque(maxlen=buffer_size)
         self.last_heartbeat = time.time()
         self.dumped = False
@@ -264,14 +264,19 @@ class CrashLogger:
                 except Exception:
                     pass
 
-from .ui.components.dialogs.custom_messagebox import CustomMessageBox, MessageBoxType
 class TerminalLogger:
-    def __init__(self, log_dir=None):
+    """Writes uncaught exceptions to a log file in APP_LOGS_DIR, then exits.
+
+    on_crash(log_path), if given, is called after the log is written, e.g. for the
+    GUI to tell the user where the log is. Core itself shows nothing.
+    """
+    def __init__(self, log_dir=APP_LOGS_DIR, on_crash=None):
 
         if log_dir is None:
             return
 
-        self.log_dir = log_dir
+        self.log_dir = str(log_dir)
+        self.on_crash = on_crash
         os.makedirs(self.log_dir, exist_ok=True)
 
         self.path = os.path.join(
@@ -281,18 +286,12 @@ class TerminalLogger:
 
         sys.excepthook = self._on_exception
 
-
-
     def _on_exception(self, exc_type, exc, tb):
         with open(self.path, "w", encoding="utf-8") as f:
             traceback.print_exception(exc_type, exc, tb, file=f)
 
         traceback.print_exception(exc_type, exc, tb)
 
-        CustomMessageBox(
-                title="Error",
-                text=f" An unexpected error occurred. A crash log has been saved to:\n\n{self.path}\n\nPlease include this file when reporting the issue.",
-                buttons=["OK"],
-                dialogType=MessageBoxType.Critical,
-            ).exec()
+        if self.on_crash:
+            self.on_crash(self.path)
         sys.exit(1)

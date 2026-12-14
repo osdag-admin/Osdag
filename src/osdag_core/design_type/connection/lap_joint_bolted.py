@@ -174,7 +174,8 @@ class LapJointBolted(MomentConnection):
         self.logger.addHandler(console_handler)
 
         # ---------- FILE HANDLER (CLEAR & RESTART LOG) ----------
-        log_dir = Path("ResourceFiles") / "logs"
+        from osdag_core.utils.user_paths import MODULE_LOGS_DIR
+        log_dir = MODULE_LOGS_DIR
         log_dir.mkdir(parents=True, exist_ok=True)
         log_file_path = log_dir / f"{unique_logger_name}.log"
         

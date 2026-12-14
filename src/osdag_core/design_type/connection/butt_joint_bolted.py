@@ -211,7 +211,8 @@ class ButtJointBolted(MomentConnection):
         self.logger.addHandler(console_handler)
 
         # ---------- FILE HANDLER (CLEAR & RESTART LOG) ----------
-        log_dir = Path("ResourceFiles") / "logs"
+        from osdag_core.utils.user_paths import MODULE_LOGS_DIR
+        log_dir = MODULE_LOGS_DIR
         log_dir.mkdir(parents=True, exist_ok=True)
         log_file_path = log_dir / f"{unique_logger_name}.log"
         
@@ -508,9 +509,9 @@ class ButtJointBolted(MomentConnection):
     def create_placeholder_files():
         """Create placeholder files for 3D visualization if they don't exist"""
         try:
-            # Get the absolute path of the current directory
-            current_dir = os.path.abspath(os.path.dirname(__file__))
-            images_dir = os.path.join(current_dir, '..', '..', '..', 'ResourceFiles', 'images')
+            # The folder the report images are rendered into and read from
+            from osdag_core.utils.user_paths import IMAGES_DIR
+            images_dir = str(IMAGES_DIR)
 
             # Create directory if it doesn't exist
             os.makedirs(images_dir, exist_ok=True)

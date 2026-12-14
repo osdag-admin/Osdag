@@ -22,6 +22,8 @@ from ..dialogs.spacing_dialog import SpacingDialog
 
 from ....data.database.database_config import *
 from osdag_core.Common import *
+from osdag_core.utils.user_paths import IMAGES_DIR
+from ...utils.user_paths import REPORTS_DIR
 from osdag_core.export_ifc.cad_extraction import extract_cad_items, obj_to_dict, extract_metadata
 from ....resources import resources_rc
 
@@ -393,7 +395,7 @@ class OutputDock(QWidget):
                         
                         self.parent.commLogicObj.display_3DModel("Model", "gradient_bg")
 
-                        image_folder_path = "./ResourceFiles/images"
+                        image_folder_path = str(IMAGES_DIR)
                         if not os.path.exists(image_folder_path):
                             os.makedirs(image_folder_path)
 
@@ -427,14 +429,14 @@ class OutputDock(QWidget):
                 else:
                     print("[WARNING] commLogicObj not available - skipping 3D image generation")
                     # Create default/placeholder images directory
-                    image_folder_path = "./ResourceFiles/images"
+                    image_folder_path = str(IMAGES_DIR)
                     if not os.path.exists(image_folder_path):
                         os.makedirs(image_folder_path)
                     
             except Exception as e:
                 print(f"[ERROR] Error generating 3D images: {str(e)}")
                 # Ensure images directory exists even if image generation fails
-                image_folder_path = "./ResourceFiles/images"
+                image_folder_path = str(IMAGES_DIR)
                 if not os.path.exists(image_folder_path):
                     os.makedirs(image_folder_path)
             
@@ -477,7 +479,7 @@ class OutputDock(QWidget):
                         
                         self.parent.commLogicObj.display_3DModel("Model", "gradient_bg")
 
-                        image_folder_path = "./ResourceFiles/images"
+                        image_folder_path = str(IMAGES_DIR)
                         if not os.path.exists(image_folder_path):
                             os.makedirs(image_folder_path)
 
@@ -512,14 +514,14 @@ class OutputDock(QWidget):
                 else:
                     print("[INFO] commLogicObj not available - skipping 3D image generation")
                     # Create default/placeholder images directory
-                    image_folder_path = "./ResourceFiles/images"
+                    image_folder_path = str(IMAGES_DIR)
                     if not os.path.exists(image_folder_path):
                         os.makedirs(image_folder_path)
                     
             except Exception as e:
                 print(f"[ERROR] Error generating 3D images: {str(e)}")
                 # Ensure images directory exists even if image generation fails
-                image_folder_path = "./ResourceFiles/images"
+                image_folder_path = str(IMAGES_DIR)
                 if not os.path.exists(image_folder_path):
                     os.makedirs(image_folder_path)
 
@@ -555,11 +557,7 @@ class OutputDock(QWidget):
     def save_to_database(self, record: dict):
         imgs, tex_path = self.generate_tex()
         import os
-        report_path = "osdag_gui.data.reports"
-        # Ensure the 'reports' directory exists
-        if not os.path.exists("./osdag_gui/data/reports"):
-            os.makedirs("./osdag_gui/data/reports")
-        record[REPORT_FILE_PATH] = report_path
+        record[REPORT_FILE_PATH] = str(REPORTS_DIR)
 
         id = insert_recent_project(record)
 
@@ -580,10 +578,8 @@ class OutputDock(QWidget):
 
         import pathlib
 
-        # Construct the target directory path using an absolute path
-        # Place reports in a real directory, not a Python module path
-        base_report_dir = os.path.join(os.getcwd(), "osdag_gui", "data", "reports")
-        target_dir = os.path.join(base_report_dir, f"file_{id}")
+        # Each recent project keeps its report files in the per-user reports folder
+        target_dir = os.path.join(str(REPORTS_DIR), f"file_{id}")
         pathlib.Path(target_dir).mkdir(parents=True, exist_ok=True)
 
         # Copy the .tex file

@@ -28,6 +28,7 @@ from osdag_core.Common import *
 from .additional_inputs import AdditionalInputs
 from osdag_core.cad.common_logic import CommonDesignLogic
 from ...data.database.database_config import *
+from ..utils.user_paths import LAST_DESIGNS_DIR
 
 from ...__config__ import CAD_BACKEND
 
@@ -1610,7 +1611,7 @@ class CustomWindow(QWidget):
             else:
                 # Update after output dock is opened
                 self.output_dock_update = True
-            last_design_folder = os.path.join('ResourceFiles', 'last_designs')
+            last_design_folder = str(LAST_DESIGNS_DIR)
             if not os.path.isdir(last_design_folder):
                 os.makedirs(last_design_folder)
             last_design_file = str(main.module_name()).replace(' ', '') + ".osi"

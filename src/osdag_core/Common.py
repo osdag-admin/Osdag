@@ -56,7 +56,7 @@ def get_latex_executable():
         return ""
     return ""
     
-PATH_TO_DATABASE = files("osdag_core.data.ResourceFiles.Database").joinpath("Intg_osdag.sqlite")
+from .utils.database_setup import PATH_TO_DATABASE
 PDFLATEX = get_latex_executable()
 
 class OurLog(logging.Handler):

@@ -19,6 +19,7 @@ from pylatex import Document, PageStyle, Head, MiniPage, Foot, LargeText, Medium
 from importlib.resources import files
 from ..Report_functions import *
 from ..utils.common.common_calculation import *
+from ..utils.user_paths import IMAGES_DIR
 # from ..Common import *
 # from ..utils.common import component
 
@@ -457,19 +458,15 @@ class CreateLatex(Document):
 
         if does_design_exist and sys.platform != 'darwin' and Disp_3d_image != '':
             doc.append(NewPage())
-            Disp_top_image = "/ResourceFiles/images/top.png"
-            Disp_side_image = "/ResourceFiles/images/side.png"
-            Disp_front_image = "/ResourceFiles/images/front.png"
-            view_3dimg_path = rel_path + Disp_3d_image
-            view_topimg_path = rel_path + Disp_top_image
-            view_sideimg_path = rel_path + Disp_side_image
-            view_frontimg_path = rel_path + Disp_front_image
+            # The four views are rendered into the per-user image cache (IMAGES_DIR),
+            # not the working directory; Disp_3d_image only supplies the file name.
+            images_dir = IMAGES_DIR.as_posix()
+            view_3dimg_path = images_dir + "/" + os.path.basename(Disp_3d_image)
+            view_topimg_path = images_dir + "/top.png"
+            view_sideimg_path = images_dir + "/side.png"
+            view_frontimg_path = images_dir + "/front.png"
             with doc.create(Section('Views')):
                 with doc.create(Tabularx(r'|>{\centering}X|>{\centering\arraybackslash}X|', row_height=1.1)) as table:
-                    view_3dimg_path = rel_path + Disp_3d_image
-                    view_topimg_path = rel_path + Disp_top_image
-                    view_sideimg_path = rel_path + Disp_side_image
-                    view_frontimg_path = rel_path + Disp_front_image
                     table.add_hline()
                     table.add_row([StandAloneGraphic(image_options="height=4cm",filename=view_3dimg_path),
                                   StandAloneGraphic(image_options="height=4cm",filename=view_topimg_path)])

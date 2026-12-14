@@ -33,6 +33,7 @@ from .ui.components.dialogs.settings import SettingsDialog
 
 from .data.database.database_config import PROJECT_PATH, ID, update_project_path, delete_project_record
 from .data.database.database_config import get_module_function
+from .ui.utils.user_paths import LAST_DESIGNS_DIR, REPORTS_DIR
 from osdag_core.Common import (
     KEY_DISP_FINPLATE, KEY_DISP_CLEATANGLE, KEY_DISP_ENDPLATE, KEY_DISP_SEATED_ANGLE,
     KEY_DISP_BCENDPLATE, KEY_DISP_BEAMCOVERPLATE, KEY_DISP_BEAMCOVERPLATEWELD, KEY_DISP_BB_EP_SPLICE,
@@ -1502,7 +1503,7 @@ class MainWindow(QMainWindow):
             child.setAttribute(Qt.WA_DontCreateNativeAncestors, True)
 
         # Load the last Design Inputs-start------------------------------------
-        last_design_folder = os.path.join('ResourceFiles', 'last_designs')
+        last_design_folder = str(LAST_DESIGNS_DIR)
         last_design_file = str(template_page.backend.module_name()).replace(' ', '') + ".osi"
         last_design_file = os.path.join(last_design_folder, last_design_file)
         last_design_dictionary = {}
@@ -1760,7 +1761,7 @@ class MainWindow(QMainWindow):
                             delete_project_record(id)
                             # Also delete the latex files for this project
                             import shutil
-                            report_folder = f"osdag_gui/data/reports/file_{id}"
+                            report_folder = REPORTS_DIR / f"file_{id}"
                             try:
                                 shutil.rmtree(report_folder)
                             except FileNotFoundError:

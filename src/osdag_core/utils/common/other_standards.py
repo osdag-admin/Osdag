@@ -19,7 +19,8 @@ import os
 import sys
 from importlib.resources import files
 
-PATH_TO_DATABASE = files("osdag_core.data.ResourceFiles.Database").joinpath("Intg_osdag.sqlite")
+# Importing this builds/refreshes the per-user database before any query runs
+from ..database_setup import PATH_TO_DATABASE
 
 # IS 1363 - Part 1 : 2002
 class IS1363_part_1_2002(object):

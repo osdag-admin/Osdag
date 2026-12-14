@@ -48,98 +48,8 @@ from .resources import resources_rc
 import sys, click, os
 from pathlib import Path
 
-def create_sqlite():
-    import sqlite3
-    import subprocess
-    from importlib.resources import files
-    import shutil
-    
-    try:
-        # Get paths
-        sqlpath = files('osdag_core.data.ResourceFiles.Database').joinpath('Intg_osdag.sql')
-        sqlitepath = files('osdag_core.data.ResourceFiles.Database').joinpath('Intg_osdag.sqlite')
-
-        if not sqlpath.exists():
-            print(f"[ERROR] SQL file not found: {sqlpath}")
-            return
-
-        # Determine if we need to create or update
-        needs_creation = not sqlitepath.exists()
-        needs_update = (sqlitepath.exists() and 
-                    (sqlitepath.stat().st_size == 0 or 
-                        sqlitepath.stat().st_mtime < sqlpath.stat().st_mtime - 1))
-
-        if not needs_creation and not needs_update:
-            # print("[INFO] Database is up to date")
-            return
-
-        # Create backup if updating existing database
-        backup_path = None
-        if needs_update:
-            backup_path = sqlitepath.with_suffix('.sqlite.backup')
-            shutil.copy2(sqlitepath, backup_path)
-
-        # Create/update database
-        target_path = sqlitepath
-        if needs_update:
-            # Create in temp location first
-            target_path = sqlitepath.parent / 'Intg_osdag_temp.sqlite'
-
-        # Try Python sqlite3 first
-        try:
-            with open(sqlpath, 'r', encoding='utf-8') as sql_file:
-                sql_content = sql_file.read()
-            
-            conn = sqlite3.connect(target_path)
-            conn.executescript(sql_content)
-            conn.close()
-            
-            print(f"[INFO] Intg_osdag sqlite database {'created' if needs_creation else 'updated'} using python sqlite3")
-            
-        except Exception as e:
-            print(f"[ERROR] Python sqlite3 failed: {e}, trying command line")
-            
-            # Fallback to command line
-            result = subprocess.run([
-                'sqlite3', str(target_path), 
-                f'.read {sqlpath}'
-            ], capture_output=True, text=True, timeout=30)
-            
-            if result.returncode != 0:
-                raise Exception(f"[ERROR] Command line sqlite3 failed: {result.stderr}")
-            
-            print(f"[INFO] Intg_osdag sqlite database {'created' if needs_creation else 'updated'} using command line")
-
-        # If updating, replace the original
-        if needs_update:
-            sqlitepath.unlink()
-            target_path.rename(sqlitepath)
-            if backup_path and backup_path.exists():
-                backup_path.unlink()
-
-        # Touch the SQL file to update timestamp
-        sqlpath.touch()
-
-    except Exception as e:
-        print(f"[ERROR] Database setup failed: {e}")
-        
-        # Cleanup on failure
-        if needs_update:
-            # Restore backup if available
-            if backup_path and backup_path.exists():
-                if not sqlitepath.exists():
-                    shutil.copy2(backup_path, sqlitepath)
-                backup_path.unlink()
-            
-            # Remove temp file
-            temp_path = sqlitepath.parent / 'Intg_osdag_temp.sqlite'
-            if temp_path.exists():
-                temp_path.unlink()
-
-create_sqlite()
-# run_module imports backend modules which imports common.py
-# Importing this above also causes empty Material list issue in GUI
-# if Intg_osdag.sqlite does not exist
+# Intg_osdag.sqlite is built/refreshed by osdag_core.utils.database_setup on import,
+# so the database is ready no matter which module touches it first.
 from osdag_core.cli import run_module
 
 class LoadingThread(QThread):
@@ -194,18 +104,26 @@ def show_crash_dialog(reason, excecption, logfile):
 
 
 def gui():
-    from .error_handler import CrashLogger, TerminalLogger
+    from osdag_core.utils.error_handler import TerminalLogger
 
-    # set app directory
+    # Default folder for open/save dialogs. Osdag's own files (database, logs,
+    # reports, ...) live in the per-user folder, see osdag_core.utils.user_paths.
     user_docs = os.path.join(Path.home(), "Documents")
     app_dir = os.path.join(user_docs, "Osdag")
     os.makedirs(app_dir, exist_ok=True)
     os.chdir(app_dir)
 
-    # Start crash logger
-    log_dir = os.path.join(app_dir, "data", "logs")
-    os.makedirs(log_dir, exist_ok=True)
-    TerminalLogger = TerminalLogger(log_dir=log_dir)
+    # Log uncaught exceptions (core writes the log, the GUI only tells the user)
+    def show_crash_message(log_path):
+        from .ui.components.dialogs.custom_messagebox import CustomMessageBox, MessageBoxType
+        CustomMessageBox(
+            title="Error",
+            text=f" An unexpected error occurred. A crash log has been saved to:\n\n{log_path}\n\nPlease include this file when reporting the issue.",
+            buttons=["OK"],
+            dialogType=MessageBoxType.Critical,
+        ).exec()
+
+    TerminalLogger(on_crash=show_crash_message)
     
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
@@ -308,6 +226,9 @@ def cli():
               type=click.Path(dir_okay=False, writable=True),
               help="Path for output file")
 def run(input_path, op_type, output_path):
+    from osdag_core.utils.error_handler import TerminalLogger
+    TerminalLogger()  # log uncaught exceptions to the per-user logs folder
+
     result = run_module(input_path=input_path,
                         op_type=op_type,
                         output_path=output_path)

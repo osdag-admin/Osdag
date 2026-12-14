@@ -5,8 +5,8 @@ def get_db_path():
     """
     Locates the main Intg_osdag.sqlite mechanical structural database.
     """
-    base_dir = Path(__file__).resolve().parent.parent
-    return base_dir / 'data' / 'ResourceFiles' / 'Database' / 'Intg_osdag.sqlite'
+    from ..utils.database_setup import PATH_TO_DATABASE
+    return PATH_TO_DATABASE
 
 def fetch_profile_data(designation, profile_type=""):
     """

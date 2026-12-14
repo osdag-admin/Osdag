@@ -16,12 +16,20 @@ build:
   
   script_env:
     - SETUPTOOLS_SCM_PRETEND_VERSION={{ app_version }}
-  script: {{ PYTHON }} -m pip install --no-deps --force-reinstall . -vv
+  script:
+    # Compile the Qt resources (icons, fonts, themes listed in resources.qrc) into resources_rc.py.
+    - pyside6-rcc src/osdag_gui/resources/resources.qrc -o src/osdag_gui/resources/resources_rc.py
+
+    - {{ PYTHON }} -m pip install --no-deps --force-reinstall . -vv
+
   entry_points:
     - osdag = osdag_gui.__main__:main
 
 requirements:
-  
+
+  build:
+    - pyside6  # provides pyside6-rcc, the Qt resource compiler used in build/script
+
   host:
     - python {{ python }}
     - setuptools >=77

@@ -48,3 +48,5 @@ verify_imports.py
 references/
 !**/installer/**/*.txt
 **/installer/**/osdag*.exe
+# Generated from resources.qrc by rcc (see conda-recipe/meta.yaml)
+src/osdag_gui/resources/resources_rc.py

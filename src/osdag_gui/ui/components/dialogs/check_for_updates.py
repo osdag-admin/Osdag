@@ -83,16 +83,47 @@ rem Give the osdag.exe launcher that started Python a moment to exit as well
 timeout /t 2 /nobreak >nul
 
 if defined ACTIVATE if exist "%ACTIVATE%" call "%ACTIVATE%" "%PREFIX%"
+rem An installation for all users (e.g. under ProgramData) cannot be changed without
+rem administrator rights: conda then has to run as administrator. Test by writing a file.
+set "ELEVATE="
+2>nul (>"%PREFIX%\conda-meta\osdag_write_test.tmp" echo.) || set "ELEVATE=1"
+del "%PREFIX%\conda-meta\osdag_write_test.tmp" 2>nul
+if defined ELEVATE goto elevated
 echo Updating Osdag. Please do not close this window.
 echo.
 "%CONDA%" update -y -p "%PREFIX%"%EXTRA% osdag
 set "RC=%errorlevel%"
+goto updated
+:elevated
+echo Osdag is installed for all users: Windows will ask for administrator permission.
+echo The update then runs in a second window. Please do not close either window.
+echo.
+rem Windows' own cmd.exe is what runs as administrator; it runs conda from the
+rem installation folder and then the Installed apps step, so there is one prompt.
+rem The registry script was written to TEMP, which the user can change. It is
+rem never run from there as administrator: the elevated window first copies it into
+rem the installation folder (protected from then on), checks that copy against the
+rem SHA-256 put on its command line - fixed when the prompt is approved - and only
+rem then runs and deletes it. Exit code 3 = updated, but that last step failed.
+rem The values are read from this script's environment, so no path needs escaping
+rem here; a path with a quote or percent sign is refused (code 87) because cmd.exe
+rem would interpret it. 1223 = the user answered No to the administrator prompt.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$q=[char]34; foreach($v in $env:CONDA,$env:PREFIX,$env:ACTIVATE,$env:EXTRA,$env:REGSYNC,$env:PYTHON,$env:INSTALLDIR){ if($v -match ('[%%'+$q+']')){ exit 87 } }; $act=''; if($env:ACTIVATE){ $act='call '+$q+$env:ACTIVATE+$q+' '+$q+$env:PREFIX+$q+' & ' }; $reg=''; if($env:REGSYNC){ $h=(Get-FileHash -LiteralPath $env:REGSYNC -Algorithm SHA256).Hash; $t=$q+$env:PREFIX+'\osdag_registry_sync.py'+$q; $reg=' & (copy /y '+$q+$env:REGSYNC+$q+' '+$t+' >nul && certutil -hashfile '+$t+' SHA256 | findstr /i /x '+$h+' >nul && '+$q+$env:PYTHON+$q+' -I '+$t+' '+$q+$env:PREFIX+$q+' '+$q+$env:INSTALLDIR+$q+' && (del '+$t+' & exit 0)) & del '+$t+' 2>nul & echo Warning: the Installed apps entry could not be updated. & timeout /t 5 >nul & exit 3' }; $c='/d /v:off /s /c '+$q+$act+$q+$env:CONDA+$q+' update -y -p '+$q+$env:PREFIX+$q+$env:EXTRA+' osdag || (echo. & echo Update FAILED. See the messages above. & pause & exit 1)'+$reg+$q; try{ $p=Start-Process -FilePath ($env:SystemRoot+'\System32\cmd.exe') -ArgumentList $c -Verb RunAs -Wait -PassThru; exit $p.ExitCode }catch{ exit 1223 }"
+set "RC=%errorlevel%"
+rem The elevated window already did the Installed apps step (or reported why not)
+set "REGDONE=1"
+if "%RC%"=="3" echo Warning: the Installed apps entry could not be updated. Osdag itself was updated.
+if "%RC%"=="3" set "RC=0"
+if "%RC%"=="1223" echo Administrator permission was not given, so Osdag was not updated.
+if "%RC%"=="87" echo The installation path contains a character that cannot be passed on safely.
+:updated
 echo.
 if not "%RC%"=="0" goto failed
 rem Refresh Osdag's entry in Windows Installed apps - version and size. Only for
 rem the installer's own installation: REGSYNC is empty for a conda-installed Osdag,
 rem so the registry is not even read. A failure here is only reported.
 if not defined REGSYNC goto regdone
+if defined REGDONE goto regdone
 echo Updating the Osdag entry in Windows Installed apps...
 "%PYTHON%" -I "%REGSYNC%" "%PREFIX%" "%INSTALLDIR%"
 if errorlevel 1 echo Warning: the Installed apps entry could not be updated. Osdag itself was updated.
@@ -892,7 +923,7 @@ class UpdateDialog(QDialog):
         box.setText(f"<b>{html.escape(heading)}</b>")
         admin_note = (
             "If Osdag was installed for all users, Windows asks for administrator "
-            "permission to update the version shown in Installed apps.<br>"
+            "permission to install the update.<br>"
             if IS_WIN and self._is_installer_install() else ""
         )
         box.setInformativeText(

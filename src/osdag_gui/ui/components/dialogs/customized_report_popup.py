@@ -79,6 +79,8 @@ from PySide6.QtGui import QIcon
 # OSDAG IMPORTS - Try to import LaTeX generator
 # ==============================================================================
 
+from osdag_core.Common import get_latex_executable
+
 try:
     from osdag_core.design_report.reportGenerator_latex import CreateLatex
     CREATELATEX_AVAILABLE = True
@@ -566,9 +568,12 @@ class ReportCustomizationDialog(QDialog):
 
             print(f"Running pdflatex in fixed dir: {safe_temp_dir}")
 
-            # Run pdflatex
+            # Run the pdflatex bundled with osdag_latex_env ("" when it is not installed)
+            PDFLATEX = get_latex_executable()
+            if not PDFLATEX:
+                raise FileNotFoundError("osdag_latex_env pdflatex not found")
             result = subprocess.run(
-                ['pdflatex', '-interaction=nonstopmode', 'filtered_report.tex'],
+                [PDFLATEX, '-interaction=nonstopmode', 'filtered_report.tex'],
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -597,7 +602,7 @@ class ReportCustomizationDialog(QDialog):
                 dialogType=MessageBoxType.Warning
             ).exec()
         except FileNotFoundError:
-            error_msg = "pdflatex not found\n\nInstall LaTeX distribution:\n• Windows: MiKTeX or TeX Live\n• Linux: texlive-full\n• macOS: MacTeX"
+            error_msg = "pdflatex not found\n\nOsdag uses the LaTeX bundled in the osdag_latex_env package.\nInstall or reinstall osdag_latex_env in Osdag's conda environment."
             print(f"ERROR: {error_msg}")
             CustomMessageBox(
                 title="LaTeX Not Found",

@@ -1,4 +1,5 @@
 import os
+import logging
 import shutil
 import sys
 import time
@@ -528,12 +529,29 @@ class CreateLatex(Document):
             table.add_row([NoEscape(r'The sharing of unabridged Osdag design reports is encouraged between the designer and the reviewer for clarity (on code compliance) and openness. The output from Osdag shall be owned by the individual structural designer, and the designer also remains responsible for the final design submitted to the client, along with associated documents.')])
             table.add_hline()
 
+        # Returns True only if this run produced the PDF. Stale .pdf/.log from an
+        # earlier run are removed first so they cannot pass for this run's output.
+        log = logging.getLogger(__name__)
+        pdf_path, log_path = filename + '.pdf', filename + '.log'
+        error = None
         try:
-            latex_executable = get_latex_executable()
-            doc.generate_pdf(filename, compiler=latex_executable, clean_tex = False)
+            for stale in (pdf_path, log_path):
+                if os.path.exists(stale):
+                    os.remove(stale)
+            doc.generate_pdf(filename, compiler=get_latex_executable(), clean_tex=False)
         except Exception as e:
-            pass
-  
+            error = e
+        if os.path.isfile(pdf_path):
+            if error:  # pdflatex exits non-zero on recoverable errors but still writes the PDF
+                log.warning("Report PDF was produced, but the compile reported errors: %s", error)
+            return True
+        log.error("Report compilation failed: %s", error)
+        if os.path.isfile(log_path):
+            with open(log_path, errors='replace') as f:
+                log.error("Last lines of %s:\n%s", log_path, ''.join(f.readlines()[-30:]))
+        log.error("Report PDF was not produced: %s", pdf_path)
+        return False
+
 
 def color_cell(cellcolor,celltext):
     string = NoEscape(r'\cellcolor{'+cellcolor+r'}{'+celltext+r'}')

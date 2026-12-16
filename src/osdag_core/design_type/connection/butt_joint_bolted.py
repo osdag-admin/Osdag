@@ -1257,12 +1257,11 @@ class ButtJointBolted(MomentConnection):
                 folder = popup_summary.get('folder', './reports')
                 os.makedirs(folder, exist_ok=True)
                 
-                CreateLatex.save_latex(
+                return CreateLatex.save_latex(
                     CreateLatex(), self.report_input, self.report_check,
                     popup_summary, fname_no_ext, rel_path, Disp_2d_image, Disp_3D_image,
                     module=getattr(self, 'module', 'Butt Joint Bolted')
                 )
-                return True
 
             self.module = g('module', 'Butt Joint Bolted')
             self.mainmodule = 'Plated Connection'
@@ -1968,14 +1967,16 @@ class ButtJointBolted(MomentConnection):
             folder = popup_summary.get('folder', './reports')
             os.makedirs(folder, exist_ok=True)
 
-            CreateLatex.save_latex(
+            report_ok = CreateLatex.save_latex(
                 CreateLatex(), self.report_input, self.report_check,
                 popup_summary, fname_no_ext, rel_path, Disp_2d_image, Disp_3D_image,
                 module=self.module
             )
-            
-            self.logger.info(f"Report generated successfully: {fname_no_ext}.pdf")
-            return True
+            if report_ok:
+                self.logger.info(f"Report generated successfully: {fname_no_ext}.pdf")
+            else:
+                self.logger.error(f"Report generation failed: {fname_no_ext}.pdf was not produced")
+            return report_ok
 
         except Exception as e:
             print(f"WARNING in save_design(): {e}")

@@ -2,6 +2,11 @@
 # open main.nsi.tmpl file comment these lines 197-199 and 203-204 this will remove the default welcome and header images from the installer.
 
 {% set app_version = environ['OSDAG_VERSION'] %}
+{# Both are set by the CD workflow (.github/workflows/cd.yml): #}
+{# CONDA_CHANNELS - comma-separated channel list; the default below is used when constructor is run by hand #}
+{# OSDAG_LOCAL_CHANNEL - optional folder channel holding a freshly built osdag package #}
+{% set channel_list = environ.get('CONDA_CHANNELS', 'test-osdag, osdag, geompy, conda-forge').split(',') %}
+{% set local_channel = environ.get('OSDAG_LOCAL_CHANNEL', '') %}
 
 name: osdag
 version: {{app_version}}
@@ -33,10 +38,12 @@ extra_files:
 
 
 channels:
-  - test-osdag
-  - osdag
-  - geompy
-  - conda-forge
+{% if local_channel %}
+  - "{{ local_channel }}"
+{% endif %}
+{% for channel in channel_list %}
+  - {{ channel.strip() }}
+{% endfor %}
 
 specs:
   - conda

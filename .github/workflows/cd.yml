@@ -1,11 +1,10 @@
 name: Build and Publish to Conda
 
 on:
-  # push:
-  #   tags:
-  #     - 'v*'  # Triggers on tags like v1.0.0, v1.0.1
-  release:
-    types: [published]
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: write
@@ -13,9 +12,14 @@ permissions:
 env:
   # Must match python versions listed in conda-recipe/conda_build_config.yaml
   PYTHON_VERSIONS: "3.11 3.12"
+  # anaconda.org account the packages are uploaded to (only when the ANACONDA_TOKEN secret is set)
+  ANACONDA_CHANNEL: test-osdag
+  # Channels packages are installed from, highest priority first.
+  # Used for the build, the clean-environment test and the installer (installer/construct.yaml).
+  CONDA_CHANNELS: test-osdag, osdag, geompy, conda-forge
 
 jobs:
-  build-and-publish-conda:
+  build-conda:
 
     strategy:
       fail-fast: false
@@ -34,7 +38,7 @@ jobs:
           #   subdir: osx-64
 
           # - os: macos-14
-          #   subdir: osx-arm64 
+          #   subdir: osx-arm64
 
     runs-on: ${{ matrix.os }}
 
@@ -48,46 +52,48 @@ jobs:
       with:
         fetch-depth: 0
       continue-on-error: false
-    
+
     - name: Set up Conda
       uses: conda-incubator/setup-miniconda@v3
       with:
         miniconda-version: "latest"
         auto-update-conda: true
-        channels: test-osdag, osdag, geompy, conda-forge
+        channels: ${{ env.CONDA_CHANNELS }}
         channel-priority: strict
-    
-    - name: Install conda-build and anaconda-client
-      
+
+    - name: Install conda-build
+
       run: |
         set -e  # Exit on any error
-        echo "Installing conda-build and anaconda-client..."
-        conda install conda-build anaconda-client -y
+        echo "Installing conda-build..."
+        conda install conda-build -y
+        # Build .conda packages only (no .tar.bz2)
+        conda config --set conda_build.pkg_format 2
         echo "[SUCCESS] Tools installed successfully"
         conda --version
         conda-build --version
-    
+
     - name: Extract version from tag
-      
+
       run: |
         set -e  # Exit on any error
         TAG="$GITHUB_REF_NAME"
         echo "Full tag: $TAG"
-        
+
         # Validate: optional leading v, then four dot-separated numbers
         if [[ ! $TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
           echo "[ERROR] Tag format invalid. Expected 2026.4.0.1 or v2026.4.0.1, got: $TAG"
           exit 1
         fi
-        
+
         VERSION=${TAG#v}
         echo "VERSION=$VERSION" >> "$GITHUB_ENV"
         echo "OSDAG_VERSION=$VERSION" >> "$GITHUB_ENV"
         echo "OSDAG_TAG=$TAG" >> "$GITHUB_ENV"
         echo "[SUCCESS] Extracted version: $VERSION"
-    
+
     - name: Verify conda-recipe/meta.yaml exists
-      
+
       run: |
         if [ ! -f "conda-recipe/meta.yaml" ]; then
           echo "[ERROR] ERROR: conda-recipe/meta.yaml not found!"
@@ -99,10 +105,10 @@ jobs:
         echo "[SUCCESS] meta.yaml found"
         echo "Current content:"
         head -10 conda-recipe/meta.yaml
-    
+
 
     - name: Build conda package
-      
+
       run: |
         set -e
 
@@ -114,9 +120,9 @@ jobs:
         echo "[SUCCESS] Build successful"
         echo "Built packages:"
         ls -lh dist/${{ matrix.subdir }}/
-    
+
     - name: Verify build artifacts exist
-      
+
       run: |
         set -e
 
@@ -135,114 +141,25 @@ jobs:
 
         echo "[SUCCESS] Build artifacts found:"
         ls -lh dist/$SUBDIR/
-    
-    - name: Publish to Anaconda Cloud
-      
-      if: success()
-      env:
-        ANACONDA_TOKEN: ${{ secrets.ANACONDA_TOKEN }}
-      run: |
-        set -e
-
-        if [ -z "$ANACONDA_TOKEN" ]; then
-          echo "[ERROR] ERROR: ANACONDA_TOKEN secret not set"
-          exit 1
-        fi
-
-        SUBDIR="${{ matrix.subdir }}"
-
-        echo "Uploading packages from dist/$SUBDIR"
-
-        UPLOADED=0
-
-        if ls "dist/$SUBDIR"/* >/dev/null 2>&1; then
-
-          echo "Files to upload:"
-          ls -lh "dist/$SUBDIR"
-
-          if ls dist/$SUBDIR/*.conda >/dev/null 2>&1; then
-            anaconda -t "$ANACONDA_TOKEN" upload -u test-osdag \
-              dist/$SUBDIR/*.conda \
-              --force
-            UPLOADED=1
-          fi
-
-          if ls dist/$SUBDIR/*.tar.bz2 >/dev/null 2>&1; then
-            anaconda -t "$ANACONDA_TOKEN" upload -u test-osdag  \
-              dist/$SUBDIR/*.tar.bz2 \
-              --force
-            UPLOADED=1
-          fi
-
-          if [ "$UPLOADED" -ne 1 ]; then
-            echo "[ERROR] No .conda or .tar.bz2 packages were uploaded from dist/$SUBDIR"
-            exit 1
-          fi
-
-          echo "[SUCCESS] Upload successful"
-
-        else
-          echo "[ERROR] No packages found in dist/$SUBDIR"
-          exit 1
-        fi
-    
-    - name: Wait for Anaconda indexing
-      run: |
-        VERSION="${{ env.VERSION }}"
-        SUBDIR="${{ matrix.subdir }}"
-        MAX_ATTEMPTS=20
-
-        # Succeeds only if a build whose string contains $1 (e.g. py311) is indexed
-        is_indexed() {
-          conda search "test-osdag::osdag==$VERSION" --subdir "$SUBDIR" --json 2>/dev/null \
-            | python -c "import sys,json; d=json.load(sys.stdin); sys.exit(0 if any('$1' in p['build'] for p in d.get('osdag', [])) else 1)"
-        }
-
-        for PYV in $PYTHON_VERSIONS; do
-          PYTAG="py${PYV//./}"
-          ATTEMPT=1
-
-          until is_indexed "$PYTAG"; do
-            if [ $ATTEMPT -ge $MAX_ATTEMPTS ]; then
-              echo "[ERROR] $PYTAG build not indexed after 10 minutes"
-              exit 1
-            fi
-
-            echo "Waiting for $PYTAG package indexing ($ATTEMPT/$MAX_ATTEMPTS)..."
-            conda clean --index-cache -y >/dev/null 2>&1 || true
-            sleep 30
-            ATTEMPT=$((ATTEMPT+1))
-          done
-
-          echo "[SUCCESS] $PYTAG build is indexed"
-        done
-        
-    
-    - name: Upload build artifacts to GitHub
-      uses: actions/upload-artifact@v4
-      if: always()  # Upload even if publish fails
-      with:
-        name: conda-packages-${{ matrix.subdir }}-${{ env.VERSION }}
-        path: |
-          dist/${{ matrix.subdir }}/*.conda
-          dist/${{ matrix.subdir }}/*.tar.bz2
-        if-no-files-found: error
-        retention-days: 1
 
     - name: Test in clean environment
-      
-      if: success()
+
       run: |
-        VERSION="${{ env.VERSION }}"
         set -e
         echo "=== Testing in clean conda environment ==="
+
+        # conda-build leaves dist/ as a ready-to-use channel. Installing from it
+        # tests the packages before anything is published.
+        LOCAL_CHANNEL=$(python -c "import pathlib; print(pathlib.Path('dist').resolve().as_uri())")
+        echo "Local channel: $LOCAL_CHANNEL"
 
         for PYV in $PYTHON_VERSIONS; do
           ENV_NAME="test-env-${PYV//./}"
           echo "--- Python $PYV ---"
 
-          # Create test environment
-          conda create -n "$ENV_NAME" -c test-osdag -c osdag -c geompy -c conda-forge "python=$PYV" "test-osdag::osdag==$VERSION" -y
+          # Create test environment. -c puts the local channel ahead of CONDA_CHANNELS
+          # (already configured by "Set up Conda"), so osdag comes from the local build.
+          conda create -n "$ENV_NAME" -c "$LOCAL_CHANNEL" "python=$PYV" "osdag==$VERSION" -y
 
           conda activate "$ENV_NAME"
 
@@ -256,10 +173,24 @@ jobs:
             exit 1
           }
 
+          echo "=== Testing that the package carries the tag version ==="
+          python -c "import sys; from importlib.metadata import version; got = version('osdag'); print('package version:', got, '| tag:', sys.argv[1]); sys.exit(0 if [int(p) for p in got.split('.')] == [int(p) for p in sys.argv[1].split('.')] else 1)" "$VERSION" || {
+            echo "[ERROR] Installed package version does not match tag $VERSION on Python $PYV"
+            exit 1
+          }
+
           conda deactivate
         done
 
-  publish-installer:
+    - name: Upload build artifacts to GitHub
+      uses: actions/upload-artifact@v4
+      with:
+        name: conda-packages-${{ matrix.subdir }}
+        path: dist/${{ matrix.subdir }}/*.conda
+        if-no-files-found: error
+        retention-days: 1
+
+  build-installer:
     strategy:
       fail-fast: false
       matrix:
@@ -277,11 +208,11 @@ jobs:
           #   subdir: osx-64
 
           # - os: macos-14
-          #   subdir: osx-arm64 
+          #   subdir: osx-arm64
 
     runs-on: ${{ matrix.os }}
-    needs: build-and-publish-conda
-    
+    needs: build-conda
+
     defaults:
       run:
         shell: bash -l {0}
@@ -292,50 +223,69 @@ jobs:
         with:
           fetch-depth: 0
         continue-on-error: false
-  
+
       - name: Set up Conda
         uses: conda-incubator/setup-miniconda@v3
         with:
           miniconda-version: "latest"
           auto-update-conda: true
-          channels: test-osdag, osdag, geompy, conda-forge
+          channels: ${{ env.CONDA_CHANNELS }}
           channel-priority: strict
 
-      - name: Install conda-constructor 
-        
+      - name: Install conda-constructor
+
         run: |
           set -e  # Exit on any error
           echo "Installing conda-constructor..."
-          conda install constructor -y
+          conda install constructor conda-index -y
           echo "[SUCCESS] Tools installed successfully"
           conda --version
           constructor --version
 
       - name: Extract version from tag
-        
+
         run: |
           set -e  # Exit on any error
           TAG="$GITHUB_REF_NAME"
           echo "Full tag: $TAG"
-          
+
           # Validate: optional leading v, then four dot-separated numbers
           if [[ ! $TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "[ERROR] Tag format invalid. Expected 2026.4.0.1 or v2026.4.0.1, got: $TAG"
             exit 1
           fi
-          
+
           VERSION=${TAG#v}
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "OSDAG_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "[SUCCESS] Extracted version: $VERSION"
-      
-      - name: Create and publish installer
-        
+
+      - name: Download the conda packages built by this run
+        uses: actions/download-artifact@v4
+        with:
+          name: conda-packages-${{ matrix.subdir }}
+          path: local-channel/${{ matrix.subdir }}
+
+      - name: Turn the downloaded packages into a local channel
+
+        run: |
+          set -e
+          # The installer bundles osdag from this folder, so it does not depend on
+          # the packages having been uploaded to anaconda.org.
+          mkdir -p local-channel/noarch
+          python -m conda_index local-channel
+          LOCAL_CHANNEL=$(python -c "import pathlib; print(pathlib.Path('local-channel').resolve().as_uri())")
+          echo "OSDAG_LOCAL_CHANNEL=$LOCAL_CHANNEL" >> "$GITHUB_ENV"
+          echo "[SUCCESS] Local channel ready: $LOCAL_CHANNEL"
+          ls -lh local-channel/${{ matrix.subdir }}/
+
+      - name: Create installer
+
         run: |
           set -e
           echo "Creating installer with constructor..."
           constructor installer --output-dir dist/${{ matrix.subdir }}/
-          
+
           echo "[SUCCESS] Installer build successful"
           ls -lh dist/${{ matrix.subdir }}/ 2>/dev/null || echo "No installer found"
 
@@ -347,15 +297,72 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  publish-release-assets:
+  publish-anaconda:
+    # Optional: runs its upload steps only when the ANACONDA_TOKEN secret is set.
+    # Nothing else in this workflow depends on it.
     runs-on: ubuntu-latest
-    if: always()
-    needs:
-      - build-and-publish-conda
-      - publish-installer
+    needs: build-conda
+
+    env:
+      ANACONDA_TOKEN: ${{ secrets.ANACONDA_TOKEN }}
+
+    defaults:
+      run:
+        shell: bash -l {0}
 
     steps:
-      - name: Download installer
+      - name: Skip when no token is configured
+        if: env.ANACONDA_TOKEN == ''
+        run: echo "::notice::ANACONDA_TOKEN is not set - packages are not uploaded to anaconda.org. They are still attached to the GitHub release."
+
+      - name: Download conda packages
+        if: env.ANACONDA_TOKEN != ''
+        uses: actions/download-artifact@v4
+        with:
+          pattern: conda-packages-*
+          path: conda-packages
+
+      - name: Set up Conda
+        if: env.ANACONDA_TOKEN != ''
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniconda-version: "latest"
+          auto-update-conda: true
+          channels: conda-forge
+          conda-remove-defaults: "true"
+
+      - name: Publish to Anaconda Cloud
+        if: env.ANACONDA_TOKEN != ''
+        run: |
+          set -e
+          conda install anaconda-client -y
+
+          UPLOADED=0
+          # One folder per platform; upload file by file because linux-64 and
+          # win-64 packages can share the same file name.
+          while IFS= read -r f; do
+            echo "Uploading $f"
+            anaconda -t "$ANACONDA_TOKEN" upload -u "$ANACONDA_CHANNEL" "$f" --force
+            UPLOADED=1
+          done < <(find conda-packages -type f -name '*.conda')
+
+          if [ "$UPLOADED" -ne 1 ]; then
+            echo "[ERROR] No .conda packages found to upload"
+            exit 1
+          fi
+          echo "[SUCCESS] Upload successful"
+
+  publish-release-assets:
+    runs-on: ubuntu-latest
+    # Publish whenever the conda packages were built and tested, whether or not
+    # they were uploaded to anaconda.org and even if an installer failed to build.
+    if: ${{ !cancelled() && needs.build-conda.result == 'success' }}
+    needs:
+      - build-conda
+      - build-installer
+
+    steps:
+      - name: Download conda packages and installers
         uses: actions/download-artifact@v4
         with:
           path: release-assets
@@ -376,7 +383,7 @@ jobs:
 
             case "$top" in
               conda-packages-*)
-                sub=$(echo "$top" | sed -E 's/^conda-packages-(.*)-[0-9][0-9.]*$/\1/')
+                sub=${top#conda-packages-}
                 target="release-files/${sub}-${name}"
                 ;;
               *)
@@ -395,39 +402,42 @@ jobs:
           echo "Files to attach to release:"
           ls -lh release-files
 
-      - name: Upload release assets
+      - name: Create the GitHub release and upload assets
         uses: softprops/action-gh-release@v2
         with:
           files: release-files/*
+          fail_on_unmatched_files: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
   workflow-summary:
-    name: Workflow Summary 
+    name: Workflow Summary
 
     runs-on: ubuntu-latest
     if: always()
 
     needs:
-    - build-and-publish-conda
-    - publish-installer
+    - build-conda
+    - build-installer
+    - publish-anaconda
     - publish-release-assets
 
     defaults:
       run:
         shell: bash -l {0}
-    
+
     steps:
     - name: Generate Summary
-      
+
       run: |
         {
         echo "# Release Pipeline Summary"
         echo ""
         echo "| Job | Status |"
         echo "|------|--------|"
-        echo "| Conda Package | ${{ needs.build-and-publish-conda.result }} |"
-        echo "| Windows Installer | ${{ needs.publish-installer.result }} |"
-        echo "| Release Assets | ${{ needs.publish-release-assets.result }} |"
+        echo "| Conda Package (build + test) | ${{ needs.build-conda.result }} |"
+        echo "| Installer | ${{ needs.build-installer.result }} |"
+        echo "| Anaconda upload (only with ANACONDA_TOKEN) | ${{ needs.publish-anaconda.result }} |"
+        echo "| GitHub Release | ${{ needs.publish-release-assets.result }} |"
         echo ""
         echo "Generated: $(date -u)"
         } >> "$GITHUB_STEP_SUMMARY"

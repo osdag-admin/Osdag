@@ -3,6 +3,8 @@ requires = ["setuptools >= 61.0", "setuptools_scm >= 8.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools_scm]
+# Dev installs get e.g. 2026.4.0.1.dev82 without the "+g<commit>.d<date>" suffix
+local_scheme = "no-local-version"
 
 [tool.setuptools]
 include-package-data = true

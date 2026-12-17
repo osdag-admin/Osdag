@@ -29,7 +29,6 @@ Contains SVGs, images, backgrounds, and theme files for the application.
         <file>vectors/Osdag_tagline_dark.svg</file>
         <file>vectors/contour_lines.svg</file>
         <file>vectors/description_label.svg</file>
-        <file>vectors/version.svg</file>
 
         <file>vectors/lock_close_light.svg</file>
         <file>vectors/lock_close_dark.svg</file>

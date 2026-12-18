@@ -254,7 +254,8 @@ class ColumnDesign(Member):
 
         handler.setFormatter(formatter)
         logger.addHandler(handler)
-        handler = logging.FileHandler('logging_text.log')
+        from osdag_core.utils.user_paths import MODULE_LOGS_DIR
+        handler = logging.FileHandler(MODULE_LOGS_DIR / 'logging_text.log')
 
         formatter = logging.Formatter(fmt='%(asctime)s - %(name)s - %(levelname)s - %(message)s', datefmt='%Y-%m-%d %H:%M:%S')
         handler.setFormatter(formatter)

@@ -2,7 +2,8 @@
 Launch screen UI for Osdag GUI.
 Displays splash screen with animation and logos.
 """
-from ...resources import resources_rc
+from osdag_gui.resources import resources_rc
+from osdag_gui.__config__ import VERSION
 
 from PySide6.QtCore import (QCoreApplication, QMetaObject, QEasingCurve,
                             QRect, QTimer, Qt, QPropertyAnimation)
@@ -64,9 +65,11 @@ class OsdagLaunchScreen(object):
         self.OsdagTagline.setObjectName(u"SplashScreen_OsdagTagline")
         self.OsdagTagline.setGeometry(QRect(20, 120, 350, 29)) # Exact ratio 322 = (985/95)(size)*31
 
-        self.VersionLabel = QSvgWidget(self.centralwidget)
+        # Plain text from VERSION, so no artwork has to be redrawn for a release
+        self.VersionLabel = QLabel(self.centralwidget)
         self.VersionLabel.setObjectName(u"SplashScreen_VersionLabel")
-        self.VersionLabel.setGeometry(QRect(20, 155, 72, 10))
+        self.VersionLabel.setGeometry(QRect(20, 151, 360, 18))  # wide enough for a dev version string
+        self.VersionLabel.setStyleSheet("background: transparent; color: black; font-size: 13px; font-weight: bold;")
 
         self.DescriptionLabel = QSvgWidget(self.centralwidget)
         self.DescriptionLabel.setObjectName(u"SplashScreen_DescriptionLabel")
@@ -123,7 +126,7 @@ class OsdagLaunchScreen(object):
 
         self.OsdagTagline.load(":/vectors/Osdag_tagline_light.svg")
         
-        self.VersionLabel.load(":/vectors/version.svg")
+        self.VersionLabel.setText(f"v{VERSION}")
 
         self.DescriptionLabel.load(":/vectors/description_label.svg")
 

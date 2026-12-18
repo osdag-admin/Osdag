@@ -181,7 +181,8 @@ class LapJointWelded(MomentConnection):
         self.logger.addHandler(console_handler)
 
         # ---------- FILE HANDLER (CLEAR & RESTART LOG) ----------
-        log_dir = Path("ResourceFiles") / "logs"
+        from osdag_core.utils.user_paths import MODULE_LOGS_DIR
+        log_dir = MODULE_LOGS_DIR
         log_dir.mkdir(parents=True, exist_ok=True)
         log_file_path = log_dir / f"{unique_logger_name}.log"
         
@@ -1012,13 +1013,16 @@ class LapJointWelded(MomentConnection):
             folder = popup_summary.get('folder', './reports')
             os.makedirs(folder, exist_ok=True)
 
-            CreateLatex.save_latex(
+            report_ok = CreateLatex.save_latex(
                 CreateLatex(), self.report_input, self.report_check,
                 popup_summary, fname_no_ext, rel_path, Disp_2d_image, Disp_3D_image,
                 module=self.module
             )
-            self.logger.info(f"Report generated successfully: {fname_no_ext}.pdf")
-            return True
+            if report_ok:
+                self.logger.info(f"Report generated successfully: {fname_no_ext}.pdf")
+            else:
+                self.logger.error(f"Report generation failed: {fname_no_ext}.pdf was not produced")
+            return report_ok
 
         except Exception as e:
             print(f"WARNING in save_design(): {e}")

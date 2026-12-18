@@ -18,6 +18,8 @@ from ....resources import resources_rc
 from ..dialogs.custom_messagebox import CustomMessageBox, MessageBoxType
 from .search_overlay import SearchOverlay
 from ....data.database.database_config import *
+from osdag_core.utils.user_paths import IMAGES_DIR
+from ...utils.user_paths import REPORTS_DIR
 from ....data.ui_data import Data
 
 # --- SVG Widget with Theme Support ---
@@ -695,16 +697,16 @@ class HomeWidget(QWidget):
         def run(self):
             try:
                 # 1. Check if tex exist
-                tex_path = os.path.join("osdag_gui", "data", "reports", f"file_{self.record[ID]}", "report.tex")
+                report_dir = os.path.join(str(REPORTS_DIR), f"file_{self.record[ID]}")
+                tex_path = os.path.join(report_dir, "report.tex")
                 if not os.path.isfile(tex_path):
                     self.error.emit(f"LaTeX file not found for this project:\n{tex_path}")
                     return
 
                 # 2. Copy images
-                base_dir = os.path.join("ResourceFiles", "images")
+                base_dir = str(IMAGES_DIR)
                 os.makedirs(base_dir, exist_ok=True)
 
-                report_dir = os.path.join("osdag_gui", "data", "reports", f"file_{self.record[ID]}")
                 required_images = ["3d.png", "front.png", "top.png", "side.png"]
 
                 for img in required_images:

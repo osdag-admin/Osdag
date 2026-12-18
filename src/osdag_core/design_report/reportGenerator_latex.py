@@ -1,4 +1,5 @@
 import os
+import logging
 import shutil
 import sys
 import time
@@ -19,6 +20,7 @@ from pylatex import Document, PageStyle, Head, MiniPage, Foot, LargeText, Medium
 from importlib.resources import files
 from ..Report_functions import *
 from ..utils.common.common_calculation import *
+from ..utils.user_paths import IMAGES_DIR
 # from ..Common import *
 # from ..utils.common import component
 
@@ -457,19 +459,15 @@ class CreateLatex(Document):
 
         if does_design_exist and sys.platform != 'darwin' and Disp_3d_image != '':
             doc.append(NewPage())
-            Disp_top_image = "/ResourceFiles/images/top.png"
-            Disp_side_image = "/ResourceFiles/images/side.png"
-            Disp_front_image = "/ResourceFiles/images/front.png"
-            view_3dimg_path = rel_path + Disp_3d_image
-            view_topimg_path = rel_path + Disp_top_image
-            view_sideimg_path = rel_path + Disp_side_image
-            view_frontimg_path = rel_path + Disp_front_image
+            # The four views are rendered into the per-user image cache (IMAGES_DIR),
+            # not the working directory; Disp_3d_image only supplies the file name.
+            images_dir = IMAGES_DIR.as_posix()
+            view_3dimg_path = images_dir + "/" + os.path.basename(Disp_3d_image)
+            view_topimg_path = images_dir + "/top.png"
+            view_sideimg_path = images_dir + "/side.png"
+            view_frontimg_path = images_dir + "/front.png"
             with doc.create(Section('Views')):
                 with doc.create(Tabularx(r'|>{\centering}X|>{\centering\arraybackslash}X|', row_height=1.1)) as table:
-                    view_3dimg_path = rel_path + Disp_3d_image
-                    view_topimg_path = rel_path + Disp_top_image
-                    view_sideimg_path = rel_path + Disp_side_image
-                    view_frontimg_path = rel_path + Disp_front_image
                     table.add_hline()
                     table.add_row([StandAloneGraphic(image_options="height=4cm",filename=view_3dimg_path),
                                   StandAloneGraphic(image_options="height=4cm",filename=view_topimg_path)])
@@ -531,12 +529,29 @@ class CreateLatex(Document):
             table.add_row([NoEscape(r'The sharing of unabridged Osdag design reports is encouraged between the designer and the reviewer for clarity (on code compliance) and openness. The output from Osdag shall be owned by the individual structural designer, and the designer also remains responsible for the final design submitted to the client, along with associated documents.')])
             table.add_hline()
 
+        # Returns True only if this run produced the PDF. Stale .pdf/.log from an
+        # earlier run are removed first so they cannot pass for this run's output.
+        log = logging.getLogger(__name__)
+        pdf_path, log_path = filename + '.pdf', filename + '.log'
+        error = None
         try:
-            latex_executable = get_latex_executable()
-            doc.generate_pdf(filename, compiler=latex_executable, clean_tex = False)
+            for stale in (pdf_path, log_path):
+                if os.path.exists(stale):
+                    os.remove(stale)
+            doc.generate_pdf(filename, compiler=get_latex_executable(), clean_tex=False)
         except Exception as e:
-            pass
-  
+            error = e
+        if os.path.isfile(pdf_path):
+            if error:  # pdflatex exits non-zero on recoverable errors but still writes the PDF
+                log.warning("Report PDF was produced, but the compile reported errors: %s", error)
+            return True
+        log.error("Report compilation failed: %s", error)
+        if os.path.isfile(log_path):
+            with open(log_path, errors='replace') as f:
+                log.error("Last lines of %s:\n%s", log_path, ''.join(f.readlines()[-30:]))
+        log.error("Report PDF was not produced: %s", pdf_path)
+        return False
+
 
 def color_cell(cellcolor,celltext):
     string = NoEscape(r'\cellcolor{'+cellcolor+r'}{'+celltext+r'}')

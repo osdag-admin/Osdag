@@ -5,8 +5,9 @@ from osdag_core.Common import (KEY_DISP_FINPLATE, KEY_DISP_ENDPLATE, KEY_DISP_CL
                                KEY_DISP_STRUT_BOLTED_END_GUSSET, KEY_DISP_COMPRESSION_COLUMN, KEY_DISP_FLEXURE, KEY_DISP_FLEXURE2, KEY_DISP_FLEXURE4, KEY_DISP_PLATE_GIRDER_WELDED)
 from pathlib import Path
 from importlib.resources import files
+from osdag_gui.ui.utils.user_paths import USER_DATABASE
 
-SQLITE_FILE = files('osdag_gui.data.database')/ 'user_data.sqlite'
+SQLITE_FILE = USER_DATABASE
 
 PROJECT_TABLE = 'recent_projects'
 MODULE_TABLE = 'recent_modules'
@@ -269,7 +270,7 @@ from typing import List, Dict
 def create_user_database():
     """
     Ensure SQLite database and required tables exist.
-    Creates user_data.sqlite inside the osdag_gui.data.database package if missing.
+    Creates user_data.sqlite in the per-user projects folder (see ui/utils/user_paths.py) if missing.
     """
     sqlitepath = Path(SQLITE_FILE)
     sqlitepath.parent.mkdir(parents=True, exist_ok=True)  # Ensure folder exists

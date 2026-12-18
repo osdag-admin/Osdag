@@ -17,6 +17,7 @@ from .custom_messagebox import CustomMessageBox, MessageBoxType
 from ..design_report.design_summary import DesignSummaryWidget
 from ..design_report.report_customization import CustomizationWidget
 from osdag_core.Common import get_latex_executable, get_documents_folder
+from osdag_core.utils.user_paths import IMAGES_DIR
 
 import os, sys
 import tempfile
@@ -205,7 +206,7 @@ class DesignReportDialog(QDialog):
             pdf_file = latex_file.replace('.tex', '.pdf')
             
             # Copy images to temp directory so pdflatex can find them
-            src_images = os.path.join(os.getcwd(), "ResourceFiles", "images")
+            src_images = str(IMAGES_DIR)
             dest_images = os.path.join(safe_temp_dir, "ResourceFiles", "images")
             if os.path.exists(src_images):
                 os.makedirs(os.path.dirname(dest_images), exist_ok=True)

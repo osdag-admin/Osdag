@@ -60,13 +60,16 @@ def save_design(popup_summary):
         folder = popup_summary.get('folder', './reports')
         os.makedirs(folder, exist_ok=True)
                 
-        CreateLatex.save_latex(
+        report_ok = CreateLatex.save_latex(
             CreateLatex(), report_input, report_check,
             popup_summary, fname_no_ext, rel_path, Disp_2d_image, Disp_3D_image,
             module="Plate Girder"
         )
+        if not report_ok:
+            logger.error(f"Report generation failed: {fname_no_ext}.pdf was not produced")
+            return False
         logger.info(f"Report generated successfully: {fname_no_ext}.pdf")
-                
+
         pdf_file_path = os.path.join(folder, f"{fname_no_ext}.pdf")
         if os.path.exists(pdf_file_path):
             file_size = os.path.getsize(pdf_file_path)

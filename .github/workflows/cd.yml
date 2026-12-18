@@ -13,10 +13,10 @@ env:
   # Must match python versions listed in conda-recipe/conda_build_config.yaml
   PYTHON_VERSIONS: "3.11 3.12"
   # anaconda.org account the packages are uploaded to (only when the ANACONDA_TOKEN secret is set)
-  ANACONDA_CHANNEL: test-osdag
+  ANACONDA_CHANNEL: osdag
   # Channels packages are installed from, highest priority first.
   # Used for the build, the clean-environment test and the installer (installer/construct.yaml).
-  CONDA_CHANNELS: test-osdag, osdag, geompy, conda-forge
+  CONDA_CHANNELS: osdag, geompy, conda-forge
 
 jobs:
   build-conda:

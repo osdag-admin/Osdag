@@ -23,6 +23,14 @@ os.environ["PYTHONNOUSERSITE"] = "1"
 _user_site = os.path.normcase(site.getusersitepackages())
 sys.path[:] = [p for p in sys.path if not os.path.normcase(p).startswith(_user_site)]
 
+# When stdout/stderr go to a file or pipe (the installer's launcher redirects them to
+# osdag_launch.log), Windows Python writes in the ANSI code page (cp1252) and any print
+# with a character such as an arrow raises UnicodeEncodeError. Write UTF-8 instead,
+# escaping anything unencodable, so console output can never crash Osdag.
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 # =============================================================================
 # CRITICAL: Import and run safety protocols BEFORE any PySide6/Qt imports
 # =============================================================================

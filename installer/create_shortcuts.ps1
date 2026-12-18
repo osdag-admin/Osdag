@@ -30,18 +30,26 @@ if (!(Test-Path $DesktopPath)) {
     New-Item -ItemType Directory -Path $DesktopPath | Out-Null
 }
 
+# The shortcuts run launch_osdag.vbs through wscript.exe. Windows only offers "Uninstall"
+# (and "Run as administrator") on a Start-menu shortcut that targets a program;
+# one that targets the .vbs itself is treated like a document.
+$WScript = Join-Path $env:SystemRoot "System32\wscript.exe"
+$LauncherArgs = "`"$Launcher`""
+
 $Shell = New-Object -ComObject WScript.Shell
 
 # ---- Desktop Shortcut ----
 $Shortcut = $Shell.CreateShortcut("$DesktopPath\$AppName.lnk")
-$Shortcut.TargetPath = $Launcher
+$Shortcut.TargetPath = $WScript
+$Shortcut.Arguments = $LauncherArgs
 $Shortcut.WorkingDirectory = "$InstallDir"
 $Shortcut.IconLocation = "$IconFile,0"
 $Shortcut.Save()
 
 # ---- App Shortcut (Start Menu) ----
 $Shortcut = $Shell.CreateShortcut("$StartMenuDir\$AppName.lnk")
-$Shortcut.TargetPath = $Launcher
+$Shortcut.TargetPath = $WScript
+$Shortcut.Arguments = $LauncherArgs
 $Shortcut.WorkingDirectory = $InstallDir
 $Shortcut.IconLocation = "$IconFile,0"
 $Shortcut.Save()
